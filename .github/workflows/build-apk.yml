@@ -1,0 +1,71 @@
+name: Build FluxWMS Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+      - name: Install & sync Capacitor Android
+        run: |
+          npm install
+          [ -d android ] || npx cap add android
+          npx cap sync android
+          mkdir -p android/app/src/main/java/com/cip/fluxwms
+          cp native_src/*.java android/app/src/main/java/com/cip/fluxwms/
+      - name: Configure AndroidManifest
+        run: |
+          python3 - << 'PY'
+          path = 'android/app/src/main/AndroidManifest.xml'
+          with open(path, 'r', encoding='utf-8') as f:
+              m = f.read()
+          for p in ['<uses-permission android:name="android.permission.INTERNET" />', '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />', '<uses-permission android:name="android.permission.CAMERA" />', '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />']:
+              if p not in m:
+                  m = m.replace('<application', p + '\n    <application', 1)
+          if 'usesCleartextTraffic' not in m:
+              m = m.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+          with open(path, 'w', encoding='utf-8') as f:
+              f.write(m)
+          PY
+      - name: Set Android versionCode & versionName
+        run: |
+          python3 - << 'PY'
+          import json, re
+          pkg = json.load(open('package.json', 'r', encoding='utf-8'))
+          ver = pkg['version']
+          code = int(ver.split('.')[-1])
+          p = 'android/app/build.gradle'
+          g = open(p, 'r', encoding='utf-8').read()
+          g = re.sub(r'versionCode\s+\d+', f'versionCode {code}', g)
+          g = re.sub(r'versionName\s+"[^"]+"', f'versionName "{ver}"', g)
+          open(p, 'w', encoding='utf-8').write(g)
+          print(f'Set Android versionCode={code}, versionName={ver}')
+          PY
+      - name: Use fixed FluxWMS keystore
+        run: |
+          mkdir -p ~/.android
+          cp fluxwms-debug.keystore ~/.android/debug.keystore
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Upload FluxWMS APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FluxWMS-v118-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

@@ -1,0 +1,7 @@
+{
+  "appId": "com.cip.fluxwms",
+  "appName": "FluxWMS",
+  "webDir": "www",
+  "server": { "androidScheme": "https", "cleartext": true },
+  "android": { "allowMixedContent": true }
+}
